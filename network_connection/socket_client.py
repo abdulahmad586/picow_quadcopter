@@ -20,6 +20,7 @@ class SocketClient:
         self.on_disconnected = on_disconnected
         self.on_connected = on_connected
         self._rx_buf = ""
+        self._pending_disconnect = False
 
     def _process_control_lines(self, text):
         for line in text.split("\r\n"):
@@ -27,7 +28,7 @@ class SocketClient:
             if not line:
                 continue
             if line == '0,CLOSED':
-                self.on_disconnected()
+                self._pending_disconnect = True  # defer — avoid re-entering connect() from within UART read path
             else:
                 print("[ESP RAW]", line)
 
@@ -113,6 +114,9 @@ class SocketClient:
 
     def loop(self):
         self.wifi.loop()
+        if self._pending_disconnect:
+            self._pending_disconnect = False
+            self.on_disconnected()
         if not self.wifi.connected:
             print("WiFi lost, attempting reconnect...")
             if self.wifi.connect():

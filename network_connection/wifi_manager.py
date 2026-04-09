@@ -142,7 +142,7 @@ class WifiManager:
         matched, buf = self._read_until(acks=acks, timeout_ms=timeout)
         if buf:
             try:
-                print("ESP Response:", buf.decode(errors="ignore"))
+                print("ESP Response:", buf.decode("utf-8", "ignore"))
             except Exception:
                 print("ESP Response (raw):", repr(buf))
         return matched
