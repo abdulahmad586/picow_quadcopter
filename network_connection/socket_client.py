@@ -34,7 +34,7 @@ class SocketClient:
     def _on_esp_data_received(self, data):
         # Accumulate data across calls — TCP payload may arrive in fragments
         if isinstance(data, bytes):
-            data = data.decode(errors="ignore")
+            data = data.decode("utf-8", "ignore")
         self._rx_buf += data
 
         while True:
