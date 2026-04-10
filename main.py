@@ -61,7 +61,7 @@ def on_data(raw):
                 handle_payload(payload)
 
         if topic == "PING":
-            client.send("PONG 1\r\n")
+            client.send("PING {}\r\n")
             if not initialized_control:
                 init_control()
 

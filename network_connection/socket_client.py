@@ -20,6 +20,7 @@ class SocketClient:
         self.on_disconnected = on_disconnected
         self.on_connected = on_connected
         self._rx_buf = ""
+        self._rx_queue = []
         self._pending_disconnect = False
         self._tcp_connected = False
         self._sending = False
@@ -83,8 +84,10 @@ class SocketClient:
             payload = self._rx_buf[payload_start:payload_start + expected_len]
             self._rx_buf = self._rx_buf[payload_start + expected_len:]
 
-            if self.on_receive_data:
-                self.on_receive_data(payload.strip())
+            # Queue instead of dispatching inline — on_receive_data may call send(),
+            # and we may currently be inside send()'s _read_until, which would trigger
+            # the re-entrancy guard and silently drop commands like SUBSCRIBE
+            self._rx_queue.append(payload.strip())
 
     def _connect_to_socket(self):
         if not self.wifi.connected:
@@ -134,6 +137,13 @@ class SocketClient:
 
     def loop(self):
         self.wifi.loop()
+        # Drain the receive queue here, outside any send() context, so that
+        # callbacks which call send() (e.g. SUBSCRIBE after auth, PONG) never
+        # race with an in-progress CIPSEND sequence
+        while self._rx_queue:
+            payload = self._rx_queue.pop(0)
+            if self.on_receive_data:
+                self.on_receive_data(payload)
         if self._pending_disconnect:
             self._pending_disconnect = False
             self.on_disconnected()
