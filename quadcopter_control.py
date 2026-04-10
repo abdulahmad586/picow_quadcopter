@@ -25,9 +25,15 @@ MOTOR_FREQS = {
 
 class QuadcopterController:
 
-    # ===== INITIALIZE PWM OBJECTS =====
-    motor_pwm = {}
+    # Your baseline speed (hover throttle)
+    BASE_SPEED = 30     # tune this later
+    MOVE_STEP = 10      # % difference to apply
 
+    def __init__(self):
+        self.motor_pwm = {}
+        self.current_speed = self.BASE_SPEED
+
+    # ===== INITIALIZE PWM OBJECTS =====
     def init_motors(self):
         print("Initializing ESCs...")
         for name, pin in MOTORS.items():
@@ -53,7 +59,7 @@ class QuadcopterController:
         self.motor_pwm[motor].duty_u16(duty)
 
     def set_percent(self, motor, percent):
-        """0–100% throttle mapped to ESC range."""
+        """0-100% throttle mapped to ESC range."""
         percent = max(0, min(100, percent))
         us = US_MIN + (percent / 100) * US_RANGE
         self.set_us(motor, us)
@@ -65,76 +71,66 @@ class QuadcopterController:
 
     # ===== HIGH-LEVEL FLIGHT CONTROL =====
 
-    # Your baseline speed (hover throttle)
-    BASE_SPEED = 30     # tune this later
-
-    current_speed = BASE_SPEED
-
     def idle(self):
         """Low speed with no takeoff."""
         self.set_all(10)
 
     def takeoff(self):
         """Low takeoff thrust."""
-        global current_speed
-        current_speed = self.BASE_SPEED
+        self.current_speed = self.BASE_SPEED
         self.set_all(self.BASE_SPEED)
 
     def increase_speed(self, step=5):
         """Increase throttle for all motors."""
-        global current_speed
-        current_speed = min(100, current_speed + step)
-        self.set_all(current_speed)
+        self.current_speed = min(100, self.current_speed + step)
+        self.set_all(self.current_speed)
 
     def decrease_speed(self, step=5):
         """Decrease throttle for all motors."""
-        global current_speed
-        current_speed = max(0, current_speed - step)
-        self.set_all(current_speed)
+        self.current_speed = max(0, self.current_speed - step)
+        self.set_all(self.current_speed)
 
     def descend(self):
         """Reduce throttle to land."""
-        for s in range(current_speed, 5, -2):
+        for s in range(self.current_speed, 5, -2):
             self.set_all(s)
             time.sleep(0.1)
         self.set_all(0)
+        self.current_speed = 0
 
     # ===== DIRECTIONAL CONTROL =====
-
-    MOVE_STEP = 10  # % difference to apply
 
     def move_right(self):
         """
         Drone moves right by increasing left motors
         and decreasing right motors.
         """
-        self.set_percent("B1", current_speed + self.MOVE_STEP)  # LEFT ↑
-        self.set_percent("B2", current_speed - self.MOVE_STEP)  # RIGHT ↓
-        self.set_percent("A1", current_speed)
-        self.set_percent("A2", current_speed)
+        self.set_percent("B1", self.current_speed + self.MOVE_STEP)  # LEFT up
+        self.set_percent("B2", self.current_speed - self.MOVE_STEP)  # RIGHT down
+        self.set_percent("A1", self.current_speed)
+        self.set_percent("A2", self.current_speed)
 
     def move_left(self):
-        self.set_percent("B1", current_speed - self.MOVE_STEP)
-        self.set_percent("B2", current_speed + self.MOVE_STEP)
-        self.set_percent("A1", current_speed)
-        self.set_percent("A2", current_speed)
+        self.set_percent("B1", self.current_speed - self.MOVE_STEP)
+        self.set_percent("B2", self.current_speed + self.MOVE_STEP)
+        self.set_percent("A1", self.current_speed)
+        self.set_percent("A2", self.current_speed)
 
     def move_forward(self):
-        self.set_percent("A1", current_speed + self.MOVE_STEP)  # FRONT ↑
-        self.set_percent("A2", current_speed - self.MOVE_STEP)  # BACK ↓
-        self.set_percent("B1", current_speed)
-        self.set_percent("B2", current_speed)
+        self.set_percent("A1", self.current_speed + self.MOVE_STEP)  # FRONT up
+        self.set_percent("A2", self.current_speed - self.MOVE_STEP)  # BACK down
+        self.set_percent("B1", self.current_speed)
+        self.set_percent("B2", self.current_speed)
 
     def move_backward(self):
-        self.set_percent("A1", current_speed - self.MOVE_STEP)
-        self.set_percent("A2", current_speed + self.MOVE_STEP)
-        self.set_percent("B1", current_speed)
-        self.set_percent("B2", current_speed)
+        self.set_percent("A1", self.current_speed - self.MOVE_STEP)
+        self.set_percent("A2", self.current_speed + self.MOVE_STEP)
+        self.set_percent("B1", self.current_speed)
+        self.set_percent("B2", self.current_speed)
 
     # ===== RETURN to HOVER =====
     def stabilize(self):
-        self.set_all(current_speed)
-
+        self.set_all(self.current_speed)
 
     def run_test(self):
         """Simple test sequence for motors."""
@@ -142,68 +138,8 @@ class QuadcopterController:
         time.sleep(2)
         print("Taking off...")
         self.set_all(1)
-        # set_percent("A2", 0.05)
 
         time.sleep(5)
-        # print("Stopping...")
-
-        # idle()
-        # time.sleep(3)
-
-        # takeoff()
-        # time.sleep(2)
-
-        # move_forward()
-        # time.sleep(1)
-
-        # stabilize()
-        # time.sleep(1)
-
-        # move_right()
-        # time.sleep(1)
-
-        # stabilize()
-        # time.sleep(1)
-
-        # descend()
-        
-        # init_motors()
-        # takeoff()
-        # time.sleep(2)
-
-        # print("Increasing speed...")
-        # for _ in range(5):
-        #     increase_speed(10)
-        #     time.sleep(1)
-
-        # print("Decreasing speed...")
-        # for _ in range(5):
-        #     decrease_speed(10)
-        #     time.sleep(1)
-
-        # print("Moving right...")
-        # move_right()
-        # time.sleep(2)
-        # stabilize()
-
-        # print("Moving left...")
-        # move_left()
-        # time.sleep(2)
-        # stabilize()
-
-        # print("Moving forward...")
-        # move_forward()
-        # time.sleep(2)
-        # stabilize()
-
-        # print("Moving backward...")
-        # move_backward()
-        # time.sleep(2)
-        # stabilize()
-
-        # print("Descending...")
-        # descend()
-        # print("Test complete.")
 
 if __name__ == "__main__":
     controller = QuadcopterController()

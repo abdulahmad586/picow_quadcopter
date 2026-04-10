@@ -89,7 +89,9 @@ class WifiManager:
 
     def _flush_input(self):
         """Drain all pending UART data."""
-        while self.esp_uart.any():
+        for _ in range(32):  # cap iterations — ESP shouldn't spam indefinitely
+            if not self.esp_uart.any():
+                break
             drained_data = self.esp_uart.read()
             if drained_data:
                 self.data_handler(drained_data)
@@ -147,6 +149,20 @@ class WifiManager:
                 print("ESP Response (raw):", repr(buf))
         return matched
 
+    def esp_send_raw(self, data, acks, timeout=5000):
+        """Send raw bytes (no CRLF appended) and wait for any of the expected ack(s)."""
+        if isinstance(data, str):
+            self.esp_uart.write(data.encode())
+        else:
+            self.esp_uart.write(data)
+        matched, buf = self._read_until(acks=acks, timeout_ms=timeout)
+        if buf:
+            try:
+                print("ESP Response:", buf.decode("utf-8", "ignore"))
+            except Exception:
+                print("ESP Response (raw):", repr(buf))
+        return matched
+
     def connect(self):
         self.connected = False
 
@@ -181,7 +197,7 @@ class WifiManager:
             print("SSID/password not set")
             return False
 
-        wifi_success_tokens = wifi_success_tokens = ["WIFI GOT IP"]
+        wifi_success_tokens = ["WIFI GOT IP"]
         
         joined = self.esp_send_command(
             f'AT+CWJAP="{self.ssid}","{self.passkey}"',

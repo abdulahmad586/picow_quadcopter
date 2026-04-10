@@ -21,6 +21,7 @@ class SocketClient:
         self.on_connected = on_connected
         self._rx_buf = ""
         self._pending_disconnect = False
+        self._tcp_connected = False
 
     def _process_control_lines(self, text):
         for line in text.split("\r\n"):
@@ -29,14 +30,21 @@ class SocketClient:
                 continue
             if line == '0,CLOSED':
                 self._pending_disconnect = True  # defer — avoid re-entering connect() from within UART read path
+                self._tcp_connected = False
             else:
                 print("[ESP RAW]", line)
+
+    MAX_RX_BUF = 2048
 
     def _on_esp_data_received(self, data):
         # Accumulate data across calls — TCP payload may arrive in fragments
         if isinstance(data, bytes):
             data = data.decode("utf-8", "ignore")
         self._rx_buf += data
+        if len(self._rx_buf) > self.MAX_RX_BUF:
+            print("[WARN] RX buffer overflow, clearing")
+            self._rx_buf = ""
+            return
 
         while True:
             ipd_idx = self._rx_buf.find("+IPD")
@@ -90,6 +98,7 @@ class SocketClient:
         
         if success:
             print(f"TCP connection to {self.remote_ip}:{self.remote_port} established")
+            self._tcp_connected = True
             self.on_connected()
             return True
         else:
@@ -104,8 +113,9 @@ class SocketClient:
         if not success:
             print("Failed to send data")
             return False
-        # Now send actual data
-        success = self.wifi.esp_send_command(message, ["SEND OK"])
+        # Send payload raw — do NOT use esp_send_command/_uart_write, which appends \r\n
+        # and would make the actual byte count exceed the length declared above
+        success = self.wifi.esp_send_raw(message, ["SEND OK"])
         if success:
             print(f"[SENT] {message}")
         else:
@@ -117,24 +127,31 @@ class SocketClient:
         if self._pending_disconnect:
             self._pending_disconnect = False
             self.on_disconnected()
-        if not self.wifi.connected:
+        elif not self.wifi.connected:
+            # Use elif — on_disconnected() may have already reconnected above
             print("WiFi lost, attempting reconnect...")
             if self.wifi.connect():
                 time.sleep(2)
                 self.connect(reconnect_on_failure=True)
+        elif not self._tcp_connected:
+            # WiFi is up but TCP socket is down — keep retrying
+            print("TCP disconnected, attempting reconnect...")
+            self.connect(reconnect_on_failure=True)
 
     def connect(self, reconnect_on_failure=False):
-        if self.wifi.connected or self.wifi.connect():
-            print("Connected to wifi, attempting socket connection")
-            socket_connected = self._connect_to_socket()
-            if not socket_connected and reconnect_on_failure:
-                print("Failed to establish TCP connection, retrying in 3 seconds")
+        max_attempts = 10 if reconnect_on_failure else 1
+        for attempt in range(max_attempts):
+            if attempt > 0:
+                print("Retrying TCP connection in 3 seconds...")
                 time.sleep(3)
-                return self.connect(reconnect_on_failure=True)
-            else:
-                if not socket_connected:
-                    print("Failed to establish TCP connection")
-                return socket_connected 
+            if not self.wifi.connected and not self.wifi.connect():
+                print("WiFi connection failed")
+                continue
+            print("Connected to WiFi, attempting socket connection")
+            if self._connect_to_socket():
+                return True
+            print("Failed to establish TCP connection")
+        return False
 
     def disconnect(self):
         self.wifi.disconnect()

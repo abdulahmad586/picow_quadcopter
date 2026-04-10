@@ -37,7 +37,8 @@ def on_data(raw):
 
     # ---- Case 1: already parsed payload ----
     if isinstance(raw, dict):
-        handle_payload(raw)
+        if initialized_control:
+            handle_payload(raw)
         return
 
     # ---- Case 2: raw text line ----
@@ -49,14 +50,16 @@ def on_data(raw):
         payload = json.loads(payload)
 
         if topic == "CONNECTION" and payload.get("status") == "authorized":
-            init_control()
+            if not initialized_control:
+                init_control()
             return
 
         if topic == "MESSAGE":
-            handle_payload(payload)
-        
+            if initialized_control:
+                handle_payload(payload)
+
         if topic == "PING":
-            client.send("PONG 1")
+            client.send("PONG 1\r\n")
             if not initialized_control:
                 init_control()
 
@@ -76,7 +79,7 @@ def handle_payload(payload):
 
     # === Apply quadcopter logic here ===
     if command == "idle":
-        quadcopterControl.init_motors()
+        quadcopterControl.idle()
     elif command == "take-off":
         quadcopterControl.takeoff()
     elif command == "descend":
@@ -99,6 +102,10 @@ def handle_payload(payload):
     # extend with throttle/yaw/etc
 
 def _on_disconnected():
+    global initialized_control, authorized
+    initialized_control = False
+    authorized = False
+    quadcopterControl.set_all(0)  # kill motors before attempting reconnect
     setup()
 
 def on_socket_connected():
