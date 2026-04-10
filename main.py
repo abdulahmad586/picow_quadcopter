@@ -19,12 +19,14 @@ initialized_control = False
 def init_control():
     global authorized
     global initialized_control
+    # Set flags first — prevents re-entrant calls triggered by PINGs
+    # that arrive and are dispatched inline during init_motors()/send()
+    initialized_control = True
     authorized = True
     print("Authorized by server")
     quadcopterControl.init_motors()
     print("Sending subscribe command")
     client.send(f"SUBSCRIBE {CONTROL_TOPIC}\r\n")
-    initialized_control = True
 
 def on_data(raw):
     """

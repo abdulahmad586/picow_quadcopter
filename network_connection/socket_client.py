@@ -22,6 +22,7 @@ class SocketClient:
         self._rx_buf = ""
         self._pending_disconnect = False
         self._tcp_connected = False
+        self._sending = False
 
     def _process_control_lines(self, text):
         for line in text.split("\r\n"):
@@ -106,21 +107,30 @@ class SocketClient:
             return False
 
     def send(self, message: str):
-        # Send message to the TCP server
-        length = len(message)
-        cmd = f"AT+CIPSEND={self.conn_id},{length}"
-        success = self.wifi.esp_send_command(cmd, [">"])
-        if not success:
-            print("Failed to send data")
+        # Guard against re-entrant calls — UART data dispatched inline during
+        # _read_until can trigger on_receive_data → send() while we're still
+        # inside a CIPSEND sequence, corrupting the AT protocol state machine
+        if self._sending:
+            print(f"[WARN] send() re-entered, dropping: {message.strip()}")
             return False
-        # Send payload raw — do NOT use esp_send_command/_uart_write, which appends \r\n
-        # and would make the actual byte count exceed the length declared above
-        success = self.wifi.esp_send_raw(message, ["SEND OK"])
-        if success:
-            print(f"[SENT] {message}")
-        else:
-            print("Failed to send message")
-        return success
+        self._sending = True
+        try:
+            length = len(message)
+            cmd = f"AT+CIPSEND={self.conn_id},{length}"
+            success = self.wifi.esp_send_command(cmd, [">"])
+            if not success:
+                print("Failed to send data")
+                return False
+            # Send payload raw — do NOT use esp_send_command/_uart_write, which appends \r\n
+            # and would make the actual byte count exceed the length declared above
+            success = self.wifi.esp_send_raw(message, ["SEND OK"])
+            if success:
+                print(f"[SENT] {message}")
+            else:
+                print("Failed to send message")
+            return success
+        finally:
+            self._sending = False
 
     def loop(self):
         self.wifi.loop()
